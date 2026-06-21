@@ -345,8 +345,9 @@
       const statusText = document.getElementById("status-text");
       const checkedCount = document.getElementById("checked-count");
       const progressCount = document.getElementById("progress-count");
+      const totalCount = document.getElementById("total-count");
       const TOTAL = 1000;
-      const RATE_LIMIT_MS = 2000;
+      const RATE_LIMIT_MS = 1000;
 
       let lockUntil = 0;
       let lastKnownData = [];
@@ -354,6 +355,7 @@
       const toastEl = document.getElementById("toast");
       const toastMessage = document.getElementById("toast-message");
       const toastClose = document.getElementById("toast-close");
+      totalCount.innerText = TOTAL;
 
       const hideToast = () => {
         toastEl.classList.remove("show");

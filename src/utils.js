@@ -9,7 +9,7 @@ export const INTERNAL_SERVER_CHECKBOX_CHANGE =
   "internal-server:checkbox:change";
 export const CLICK_ERROR = "click:error";
 
-export const RATE_LIMIT_TIME = 2 * 1000;
+export const RATE_LIMIT_TIME = 1 * 1000; // 1 Sec
 
 export const userClickWithSocketIdKey = (socketId) => {
   return `user:click:${socketId}`;
