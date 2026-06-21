@@ -3,75 +3,67 @@ import { createServer } from "node:http";
 import path from "node:path";
 import express from "express";
 import { Server } from "socket.io";
-import { publisher, subscriber, redis } from "./redis-config.js";
+import { publisher, subscriber, redis } from "./src/redis-config.js";
+import {
+  CHECKBOX_DB_KEY,
+  CLICK_ERROR,
+  CONNECTION,
+  DB_DATA,
+  INTERNAL_SERVER_CHECKBOX_CHANGE,
+  MESSAGE,
+  publishToChannel,
+  RATE_LIMIT_TIME,
+  getRateLimitKey,
+  subscribeToChannel,
+  USER_CLICK,
+  userClickWithSocketIdKey,
+  syncRedisUpdatesToSockets,
+  sendInitialCheckboxState,
+  isRateLimited,
+  toggleCheckboxState,
+} from "./src/utils.js";
 
 async function main() {
   const app = express();
   app.use(express.static(path.resolve("./public")));
+  const PORT = process.env.PORT || 9000;
 
   const server = createServer(app);
-  const io = new Server();
-  const CHECKBOX_DB_KEY = "checkbox:db";
 
+  const io = new Server();
   io.attach(server);
 
-  const rateLimitHashMap = new Map();
+  await subscribeToChannel(INTERNAL_SERVER_CHECKBOX_CHANGE);
 
-  await subscriber.subscribe("internal-server:checkbox:change");
-  subscriber.on("message", (channel, message) => {
-    const data = JSON.parse(message);
-    io.emit("db:data", data);
-  });
+  syncRedisUpdatesToSockets(io);
 
-  io.on("connection", async (socket) => {
-    const rawData = await redis.get(CHECKBOX_DB_KEY);
-    if (rawData) {
-      socket.emit("db:data", JSON.parse(rawData));
-    } else {
-      socket.emit("db:data", []);
-    }
+  io.on(CONNECTION, async (socket) => {
+    sendInitialCheckboxState(socket, redis);
 
-    socket.on("user:click", async (data) => {
+    socket.on(USER_CLICK, async (data) => {
+      const rateLimited = await isRateLimited(socket.id, redis);
+
+      if (rateLimited) {
+        socket.emit(CLICK_ERROR, { error: "Please wait!" });
+        return;
+      }
+
       const rawData = await redis.get(CHECKBOX_DB_KEY);
+      const updatedData = toggleCheckboxState(rawData, data.id);
+      const updatedDataString = JSON.stringify(updatedData);
+      await redis.set(CHECKBOX_DB_KEY, updatedDataString);
 
-      if (rateLimitHashMap.has(`user:click:${socket.id}`)) {
-        const lastOperationTime = await redis.get(`rate-limiting:${socket.id}`);
-
-        if (lastOperationTime) {
-          const timeElapsed = Date.now() - lastOperationTime;
-          if (timeElapsed < 5.5 * 1000) {
-            socket.emit("click:error", { error: "Please wait!" });
-            return;
-          }
-        }
-      }
-      await redis.set(`rate-limiting:${socket.id}`, Date.now());
-      if (rawData) {
-        const remoteData = JSON.parse(rawData);
-
-        socket.emit("db:data", JSON.parse(rawData));
-
-        if (!remoteData.includes(data.id)) {
-          remoteData.push(data.id);
-        } else {
-          let index = remoteData.indexOf(data.id);
-          remoteData.splice(index, 1);
-        }
-
-        await redis.set(CHECKBOX_DB_KEY, JSON.stringify(remoteData));
-
-        await publisher.publish(
-          "internal-server:checkbox:change",
-          JSON.stringify(remoteData),
-        );
-      }
+      await publishToChannel(
+        INTERNAL_SERVER_CHECKBOX_CHANGE,
+        updatedDataString,
+      );
     });
   });
 
-  const PORT = process.env.PORT || 9000;
-
   server.listen(PORT, () =>
-    console.log(`🚀 Server is up and running at port ${PORT}`),
+    console.log(
+      `🚀 Server is up and running at port https://localhost:${PORT}`,
+    ),
   );
 }
 
